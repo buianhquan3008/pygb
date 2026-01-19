@@ -3,7 +3,7 @@ import cython
 cdef class Emulator:
     cdef cartridge
     cdef bus
-    cdef _last_draw
+    cdef pre_time
 
     cdef void load_rom(self, str rom_path)
 

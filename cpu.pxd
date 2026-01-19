@@ -4,19 +4,19 @@ from timer cimport Timer
 cdef class CPU:
     cdef public bus
     cdef Timer timer
-    cdef dict[str, int] registers
-    cdef long long clock_cycles
+    cdef public dict[str, int] registers
+    cdef public long long clock_cycles
     cdef bint running
-    cdef bint int_master_enabled
-    cdef bint enabling_ime
-    cdef bint halted
-    cdef int int_flags
-    cdef int ie_register
+    cdef public bint int_master_enabled
+    cdef public bint enabling_ime
+    cdef public bint halted
+    cdef public int int_flags
+    cdef public int ie_register
     cdef dict[int, dict[str, Any]] opcodes
     cdef dict[int, dict[str, Any]] cb_opcodes
     cdef pre_time
 
-    cdef void update_flags(self, int z, int n, int h, int c)
+    cpdef void update_flags(self, int z, int n, int h, int c)
 
     @cython.locals(flag_map=dict[str, int])
     cdef int get_flag(self, str flag)
@@ -29,9 +29,9 @@ cdef class CPU:
 
     cdef bint int_check(self, int address, int interrupt_type)
 
-    cdef void cpu_handle_interrupts(self)
+    cpdef void cpu_handle_interrupts(self)
 
-    cdef void emu_tick(self, int cycles)
+    cpdef void emu_tick(self, int cycles)
 
     @cython.locals(pc=str, opcode=int, instr=dict[str, Any], pre_time=object, curr_time=object)
     cpdef public void step(self)

@@ -25,6 +25,33 @@ cdef class PPU:
     cdef public int current_frame
     cdef int line_ticks
     cdef public list screen_buffer
+    cdef _screen
+    cdef int[160 * 144 * 3] _pixel_buffer
+    cdef int[160 * 144] _bg_pixel_color_indices
+    cdef _tiledata_surface
+    cdef _joypad
+    cdef int _last_draw
+    cdef int _last_draw_debug
+    cdef list _colors
+    cdef int _color_map_index
+
+    cdef int _key_down
+    cdef int _key_up
+    cdef int _key_left
+    cdef int _key_right
+    cdef int _key_start
+    cdef int _key_select
+    cdef int _key_a
+    cdef int _key_b
+
+    cpdef int advance_one_scanline(self)
+    @cython.locals(current_time=int)
+    cdef _redraw_screen(self)
+    # TODO optimize _draw_line with more static local vars
+    @cython.locals(bg_window_tile_data_select=int, tile_byte_size=int, bg_colors=list, sprite_colors_0=list, sprite_colors_1=list, bg_tilemap_address=int, bg_tile_hor_index=int, bg_tile_ver_index=int, tile_index=int)
+    cdef _draw_line(self)
+    @cython.locals(byte_offset=int, line_lsb=int, line_msb=int, lsb=int, msb=int, color_index=int, screen_pixel_x=int, buffer_offset=int, x=int, color=tuple, screen_position=int[2])
+    cdef _draw_tile_line(self, list colors, int offset_x, int y_inside_tile, int tile_offset, bint sprite, bint x_flip, bint sprite_covered_by_bg)
 
     @cython.locals(x=int)
     cdef void update_palette(self, int palette, int pal)
@@ -70,7 +97,7 @@ cdef class Fifo:
 
 cdef class PixelFifoContext:
     cdef int cur_fetch_state
-    cdef Fifo pixel_fifo
+    cdef pixel_fifo
     cdef int line_x
     cdef int pushed_x
     cdef int fetch_x

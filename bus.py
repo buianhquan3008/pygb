@@ -1,5 +1,6 @@
 from cpu import CPU
 from ppu import PPU
+import time
 
 # from cartridge import Cartridge
 
@@ -168,3 +169,107 @@ class Bus:
         offset = src * 0x100
         for n in range(0xA0):
             self.write(dst + n, self.read(n + offset))
+
+    def push_to_stack(self, value):
+        self.write(self.cpu.registers["SP"] - 1, value >> 8)
+        self.write(self.cpu.registers["SP"] - 2, value & 0xFF)
+        self.cpu.registers["SP"] -= 2
+
+    def pop_from_stack(self) -> int:
+        value = self.read(self.cpu.registers["SP"])
+        value += self.read(self.cpu.registers["SP"] + 1) << 8
+        self.cpu.registers["SP"] += 2
+        return value
+
+    def load_u8(self):
+        value = self.read(self.cpu.registers["PC"])
+        self.cpu.registers["PC"] += 1
+        return value
+
+    def load_i8(self):
+        value = self.read(self.cpu.registers["PC"])
+        self.cpu.registers["PC"] += 1
+        return int.from_bytes(bytes([value]), byteorder="little", signed=True)
+
+    def load_u16(self):
+        b = bytes(
+            [
+                self.read(self.cpu.registers["PC"]),
+                self.read(self.cpu.registers["PC"] + 1),
+            ]
+        )
+        self.cpu.registers["PC"] += 2
+        return int.from_bytes(b, byteorder="little")
+
+    def get_register(self, register_name):
+        if register_name == "SP":
+            return self.cpu.registers["SP"]
+        if len(register_name) == 2:
+            return (self.cpu.registers[register_name[0]] << 8) + self.cpu.registers[
+                register_name[1]
+            ]
+        return self.cpu.registers[register_name]
+
+    def set_register(self, register_name, value):
+        if register_name == "SP":
+            self.cpu.registers["SP"] = value
+            return
+        if len(register_name) == 2:
+            self.set_register(register_name[0], value >> 8)
+            self.set_register(register_name[1], value & 0xFF)
+            return
+        value = value & 0xFF
+
+        if register_name == "F":
+            value = value & 0xF0
+
+        self.cpu.registers[register_name] = value
+
+    def decrement(self, register_name):
+        self.set_register(register_name, self.get_register(register_name) - 1)
+
+    def increment(self, register_name):
+        self.set_register(register_name, self.get_register(register_name) + 1)
+
+    def set_bit(self, register_name, bit, value):
+        if value:
+            self.cpu.registers[register_name] = self.cpu.registers[register_name] | (
+                1 << bit
+            )
+        else:
+            self.cpu.registers[register_name] = self.cpu.registers[register_name] & ~(
+                1 << bit
+            )
+
+    def get_bit(self, register_name, bit) -> bool:
+        return bool(self.cpu.registers[register_name] & (1 << bit))
+
+    def get_flag_condition(self, key):
+
+        if len(key) == 2 and key.startswith("N"):
+            return not self.get_flag_condition(key[1:])
+
+        # Zero
+        # This bit is set when the result of a math operation is zero
+        # or two values match when using the CP instruction.
+        if key == "Z":
+            return self.get_bit("F", 7)
+
+        # Subtract
+        # This bit is set if a subtraction was performed in the last math instruction.
+        elif key == "N":
+            return self.get_bit("F", 6)
+
+        # Half Carry
+        # This bit is set if a carry occurred from the lower nibble in the last math operation.
+        elif key == "H":
+            return self.get_bit("F", 5)
+
+        # Carry
+        # This bit is set if a carry occurred from the last math operation or if register A is the smaller value
+        # when executing the CP instruction.
+        elif key == "C":
+            return self.get_bit("F", 4)
+
+        else:
+            raise ValueError(f"Unhandled register flag: '{key}'")

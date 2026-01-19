@@ -40,9 +40,9 @@ class CPU:
         self.int_flags = 0  # Interrupt flags
         self.ie_register = 0  # Interrupt enable flags
 
-        self.opcodes = self.get_opcodes()
+        # self.opcodes = self.get_opcodes()
 
-        self.cb_opcodes = self.get_cb_opcodes()
+        # self.cb_opcodes = self.get_cb_opcodes()
 
     def update_flags(self, z, n, h, c):
         """
@@ -126,7 +126,7 @@ class CPU:
         for _ in range(cycles):  # Simulate each cycle
             self.clock_cycles += 1
             self.timer.tick()
-            self.bus.ppu.ppu_tick()
+            # self.bus.ppu.ppu_tick()
 
     def step(self):
         """

@@ -11,6 +11,7 @@ setup(
             "cpu.py",
             "ppu.py",
             "bus.py",
+            "instruction_decoding.py",
             # "opcodes.py",
             # "cb_opcodes.py",
         ],

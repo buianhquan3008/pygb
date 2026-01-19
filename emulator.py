@@ -3,6 +3,8 @@ from bus import Bus
 from cartridge import Cartridge
 import logging
 import time
+from instruction_decoding import fetch_decode_execute
+
 import threading
 import queue
 
@@ -16,7 +18,7 @@ class Emulator:
         # self.ppu_cycles_per_frame = (
         #     70224  # Number of PPU cycles per frame (456 * 144 scanlines)
         # )
-        self._last_draw = pygame.time.get_ticks()
+        self.pre_time = time.perf_counter()
 
     def load_rom(self, rom_path):
         """Load the ROM into the emulator."""
@@ -142,32 +144,136 @@ class Emulator:
         # Cập nhật màn hình
         pygame.display.flip()
 
-    def run_with_rom(self, rom_path):
-        # Khởi tạo pygame
-        pygame.init()
+    def step(self):
+        """
+        Fetch, decode, and execute one instruction.
+        If the CPU is halted, skip instruction fetching and wait for an interrupt.
+        """
+        # if self.clock_cycles % 1_000_000 == 0:
+        #     print(f"[cycle {int(self.clock_cycles / 1_000_000)}M]")
 
+        if self.bus.cpu.halted:
+            self.bus.cpu.emu_tick(4)
+            if self.bus.cpu.int_flags:
+                self.bus.cpu.halted = False  # Exit HALT state
+            c = 4
+        else:
+            tick = fetch_decode_execute(self.bus)
+            self.bus.cpu.emu_tick(tick)
+            c = tick
+
+        if self.bus.cpu.int_master_enabled:  # If IME (Interrupt Master Enable) is set
+            self.bus.cpu.cpu_handle_interrupts()
+            self.bus.cpu.enabling_ime = False
+        if self.bus.cpu.enabling_ime:
+            self.bus.cpu.int_master_enabled = True
+        return c
+
+    def run_with_rom(self, rom_path):
+        # Initialize pygame
+        pygame.init()
         screen = pygame.display.set_mode((1024, 768))
         pygame.display.set_caption("VRAM Debug Viewer")
+
         self.load_rom(rom_path)
 
-        prev_frame = 0
-        frame_rate = 60
-        frame_time = 1 / frame_rate
-        last_render_time = time.time()
-        while True:
-            # Thực thi bước CPU
-            self.bus.cpu.step()
-            current_time = time.time()
-            if current_time - last_render_time >= frame_time:
-                current_frame = self.bus.ppu.current_frame
+        # Timing constants
+        GAMEBOY_CLOCK_SPEED = 4_194_304  # 4.19 MHz
+        FRAME_RATE = 59.7  # Game Boy refresh rate
+        FRAME_TIME = 1.0 / FRAME_RATE  # ~16.74ms per frame
+        CYCLES_PER_FRAME = GAMEBOY_CLOCK_SPEED // int(
+            FRAME_RATE
+        )  # ~70224 cycles per frame
 
-                if prev_frame != current_frame:
-                    self.ui_update(
-                        self.bus.ppu.screen_buffer, screen
-                    )  # Render lại màn hình nếu có thay đổi
-                    prev_frame = current_frame
-                    last_render_time = current_time
-            # time.sleep(0.001)
+        # Initialize timing variables
+        last_time = time.perf_counter()
+        cycles_until_next_scanline = 0
+        total_cycles = 0
+
+        while True:
+            frame_start = time.perf_counter()
+
+            # Execute CPU cycles for one frame
+            cycles_this_frame = 0
+            while cycles_this_frame < CYCLES_PER_FRAME:
+                cycle_delta = self.step()  # Execute one instruction
+                cycles_this_frame += cycle_delta
+                total_cycles += cycle_delta
+
+                # Handle scanline updates
+                if cycles_until_next_scanline > 0:
+                    cycles_until_next_scanline -= cycle_delta
+                else:
+                    interrupt_flag = self.bus.ppu.advance_one_scanline()
+                    self.bus.cpu.int_flags |= (
+                        interrupt_flag  # Handle LCDC-STAT / V-Blank
+                    )
+                    cycles_until_next_scanline += 456  # 456 cycles per scanline
+
+            # Frame limiting: Ensure we don’t run faster than real hardware
+            frame_end = time.perf_counter()
+            elapsed_time = frame_end - frame_start
+
+            if elapsed_time < FRAME_TIME:
+                time.sleep(FRAME_TIME - elapsed_time)  # Sleep to sync speed
+
+            # Print debug timing info every second
+            if int(total_cycles / GAMEBOY_CLOCK_SPEED) > int(
+                (total_cycles - CYCLES_PER_FRAME) / GAMEBOY_CLOCK_SPEED
+            ):
+                curr_time = time.perf_counter()
+                print(
+                    f"[cycle {int(total_cycles / 1_000_000)}M] {curr_time - last_time:.6f}s elapsed"
+                )
+                last_time = curr_time
+
+    # def run_with_rom(self, rom_path):
+    #     # Khởi tạo pygame
+    #     pygame.init()
+
+    #     screen = pygame.display.set_mode((1024, 768))
+    #     pygame.display.set_caption("VRAM Debug Viewer")
+    #     self.load_rom(rom_path)
+
+    #     prev_frame = 0
+    #     frame_rate = 60
+    #     frame_time = 1 / frame_rate
+    #     last_render_time = time.time()
+    #     cycles_until_next_scanline = 0
+
+    #     j = 0
+    #     while True:
+    #         # Thực thi bước CPU
+    #         cycle_delta = 0
+    #         cycle_delta += self.step()
+    #         if cycles_until_next_scanline > 0:
+    #             cycles_until_next_scanline -= cycle_delta
+    #         else:
+    #             interrupt_flag = self.bus.ppu.advance_one_scanline()
+    #             self.bus.cpu.int_flags |= (
+    #                 interrupt_flag  # LCDC-STAT or V-Blank interrupts
+    #             )
+    #             cycles_until_next_scanline += 456
+    #         timef = self.bus.cpu.clock_cycles // 4194304
+    #         while j < timef:
+    #             curr_time = time.perf_counter()
+    #             print(
+    #                 f"[cycle {int(self.bus.cpu.clock_cycles / 1_000_000)}M]",
+    #                 curr_time - self.pre_time,
+    #             )
+    #             j += 1
+    #             self.pre_time = curr_time
+    # current_time = time.time()
+    # if current_time - last_render_time >= frame_time:
+    #     current_frame = self.bus.ppu.current_frame
+
+    #     if prev_frame != current_frame:
+    #         self.ui_update(
+    #             self.bus.ppu.screen_buffer, screen
+    #         )  # Render lại màn hình nếu có thay đổi
+    #         prev_frame = current_frame
+    #         last_render_time = current_time
+    # time.sleep(0.001)
 
 
 # Main entry point
